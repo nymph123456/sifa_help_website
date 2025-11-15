@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>行政复议助手 - 调试版</title>
+    <style>
+      :root { --bg:#f8fafc; --panel:#ffffff; --border:#e2e8f0; --text:#1e293b; --muted:#64748b; --accent:#3b82f6; --accent2:#f1f5f9; }
+      body { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; margin: 0; background: var(--bg); color: var(--text); }
+      .container { max-width: 1100px; margin: 0 auto; padding: 20px; }
+      .box { background: var(--panel); border: 1px solid var(--border); padding: 14px; border-radius: 12px; margin-bottom: 14px; }
+      h1 { font-size: 20px; font-weight: 600; margin: 0 0 14px 0; color: var(--text); }
+      label { display:block; margin-bottom:6px; color: var(--muted); }
+      textarea { width: 100%; height: 110px; border-radius:10px; border:1px solid var(--border); background:#ffffff; color:#1e293b; padding:10px; }
+      pre { background: #f1f5f9; color:#1e293b; padding: 10px; overflow: auto; border-radius:10px; border:1px solid var(--border); }
+      button { padding: 10px 14px; background: var(--accent); color:white; border:none; border-radius:10px; cursor:pointer; }
+      button.secondary { background: var(--accent2); color: var(--text); }
+      button:hover { filter: brightness(1.05); }
+      .row { display: flex; gap: 14px; }
+      .row > div { flex: 1; }
+      .chat-box { border:1px solid var(--border); height: 320px; overflow:auto; padding:10px; background:#ffffff; border-radius:12px; }
+      .chat-msg { margin: 8px 0; padding: 8px 10px; border-radius: 12px; max-width: 70%; font-size:14px; line-height:1.5; }
+      .chat-bot { background: #f1f5f9; color: #1e293b; text-align: left; border:1px solid var(--border); }
+      .chat-user { background: #dbeafe; color: #1e40af; margin-left: auto; text-align: right; border:1px solid #93c5fd; }
+      .card { border:1px solid var(--border); border-radius:12px; padding:12px; margin-top:10px; background:#ffffff; }
+      .card h4 { margin:4px 0 10px; font-size:15px; color:#1e293b; }
+      .status { padding: 10px; margin: 10px 0; border-radius: 6px; font-size: 14px; }
+      .status.success { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+      .status.error { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+      .status.info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+      .debug { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; margin: 10px 0; padding: 10px; border-radius: 6px; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🏛️ 行政复议助手 <span style="font-size:14px; color: var(--muted); font-weight: normal;">（调试版 - 实时日志）</span></h1>
+      
+      <div id="status" class="status info">🚀 系统调试模式，查看实时日志</div>
+      <div id="debugLog" class="debug">调试日志将在此显示...</div>
+      
+      <div class="row">
+        <div style="flex:2; min-width:520px;">
+          <div class="box">
+            <h3>🤝 复议小助手（智能对话 - 调试版）</h3>
+            <div id="chat" class="chat-box">
+              <div class="chat-msg chat-bot">👋 您好！我是行政复议助手（调试版），请告诉我您的具体情况，我会帮您分析需要准备的材料。</div>
+            </div>
+            <div class="row" style="margin-top:8px;">
+              <input id="chatInput" placeholder="输入您的问题或回答..." style="flex:1; padding:10px; border-radius:10px; border:1px solid var(--border); background:#ffffff; color:#1e293b;">
+              <button id="chatSend">发送</button>
+              <button onclick="testConnection()" class="secondary">🔍 测试连接</button>
+            </div>
+          </div>
+        </div>
+        
+        <div style="flex:1;">
+          <div class="box">
+            <h4>📊 实时日志</h4>
+            <div id="logContainer" style="height: 200px; overflow-y: auto; font-size: 12px; background: #f8fafc; padding: 10px; border-radius: 6px;">
+              <div>系统启动...</div>
+            </div>
+            <button onclick="clearLog()" class="secondary" style="margin-top: 8px;">清空日志</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // 调试日志系统
+      function log(message, type = 'info') {
+        const logContainer = document.getElementById('logContainer');
+        const timestamp = new Date().toLocaleTimeString();
+        const color = type === 'error' ? '#dc2626' : type === 'success' ? '#166534' : '#1d4ed8';
+        logContainer.innerHTML += `<div style="color: ${color}; margin: 2px 0;">[${timestamp}] ${message}</div>`;
+        logContainer.scrollTop = logContainer.scrollHeight;
+      }
+      
+      function clearLog() {
+        document.getElementById('logContainer').innerHTML = '<div>日志已清空...</div>';
+      }
+      
+      // 存储对话历史
+      const qa = {};
+      let lastBotQuestion = '';
+      
+      // 状态显示函数
+      function showStatus(message, type = 'info') {
+        const status = document.getElementById('status');
+        status.textContent = message;
+        status.className = `status ${type}`;
+        log(`状态更新: ${message}`, type);
+        setTimeout(() => {
+          status.className = 'status info';
+          status.textContent = '🚀 系统调试模式，查看实时日志';
+        }, 3000);
+      }
+      
+      // 测试连接函数
+      async function testConnection() {
+        log('开始测试服务器连接...', 'info');
+        showStatus('正在测试连接...', 'info');
+        
+        try {
+          const testData = {
+            messages: [
+              { role: 'system', content: '你是行政复议助手。' },
+              { role: 'user', content: '测试连接' }
+            ]
+          };
+          
+          log(`发送请求到: http://localhost:8083/api/aliyun/chat`, 'info');
+          log(`请求数据: ${JSON.stringify(testData)}`, 'info');
+          
+          const resp = await fetch('http://localhost:8083/api/aliyun/chat', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(testData)
+          });
+          
+          log(`响应状态: ${resp.status} ${resp.statusText}`, resp.ok ? 'success' : 'error');
+          
+          let responseText;
+          try {
+            const j = await resp.json();
+            responseText = j?.data?.text || j?.text || JSON.stringify(j);
+            log(`JSON解析成功: ${JSON.stringify(j)}`, 'success');
+          } catch (parseError) {
+            responseText = await resp.text();
+            log(`JSON解析失败，原始响应: ${responseText}`, 'error');
+          }
+          
+          log(`最终响应内容: ${responseText}`, 'success');
+          showStatus(`连接测试完成: ${responseText.substring(0, 50)}...`, 'success');
+          
+        } catch (error) {
+          log(`连接测试失败: ${error.message}`, 'error');
+          showStatus(`连接失败: ${error.message}`, 'error');
+        }
+      }
+      
+      // 修复的callChat函数 - 带调试日志
+      async function callChat(userText) {
+        log(`准备调用callChat, 用户输入: "${userText}"`, 'info');
+        
+        const msgs = [
+          { role: 'system', content: '你是行政复议助手。请用简洁中文直接回应用户，并适度引导收集必要信息，不要重复同一句。' },
+          { role: 'user', content: userText }
+        ];
+        
+        try {
+          log('开始发送fetch请求...', 'info');
+          
+          const resp = await fetch('http://localhost:8083/api/aliyun/chat', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ messages: msgs })
+          });
+          
+          log(`收到响应, 状态: ${resp.status}`, 'info');
+          
+          let j;
+          try {
+            j = await resp.json();
+            const text = j?.data?.text || j?.text || JSON.stringify(j);
+            log(`JSON解析成功, 返回文本: ${text}`, 'success');
+            return text;
+          } catch (parseError) {
+            const t = await resp.text();
+            log(`JSON解析失败, 使用文本: ${t}`, 'error');
+            return t || '远端返回非JSON';
+          }
+        } catch (fetchError) {
+          log(`网络请求失败: ${fetchError.message}`, 'error');
+          return '网络连接失败，请检查服务器';
+        }
+      }
+      
+      function botSayUser(text) { 
+        const chat = document.getElementById('chat');
+        chat.innerHTML += `<div class="chat-msg chat-user">${text}</div>`;
+        chat.scrollTop = chat.scrollHeight;
+        log(`用户消息: ${text}`, 'info');
+      }
+      
+      // 发送按钮事件 - 修复版
+      document.getElementById('chatSend').onclick = async () => {
+        const v = document.getElementById('chatInput').value.trim();
+        if (!v) return;
+        
+        log(`点击发送按钮, 输入内容: "${v}"`, 'info');
+        botSayUser(v);
+        
+        // 存储用户回答到qa字典
+        if (v.includes('被申请人')) qa['被申请人'] = v.replace('被申请人', '').trim() || v;
+        else if (v.includes('送达')) qa['送达时间'] = v;
+        else if (v.includes('请求')) qa['复议请求'] = v;
+        else if (v.includes('证据')) qa['证据'] = v;
+        else qa[lastBotQuestion || '补充'] = v;
+        
+        log(`更新QA字典: ${JSON.stringify(qa)}`, 'info');
+        
+        // 直接发送用户原话给大模型
+        log(`调用callChat发送: "${v}"`, 'info');
+        const response = await callChat(v);
+        log(`收到callChat响应: "${response}"`, 'success');
+        
+        document.getElementById('chat').innerHTML += `<div class="chat-msg chat-bot">${response}</div>`;
+        document.getElementById('chatInput').value = '';
+        document.getElementById('chat').scrollTop = document.getElementById('chat').scrollHeight;
+        
+        log('消息处理完成', 'success');
+      };
+      
+      // 回车发送
+      document.getElementById('chatInput').addEventListener('keydown', async e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          log('按回车键发送', 'info');
+          document.getElementById('chatSend').click();
+        }
+      });
+      
+      // 页面加载完成
+      window.onload = () => {
+        log('页面加载完成，系统就绪', 'success');
+        document.getElementById('chatInput').focus();
+        showStatus('🎉 调试模式已启动，可以开始对话！', 'success');
+      };
+    </script>
+  </body>
+</html>

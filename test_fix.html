@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>修复测试 - 行政复议助手</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .chat-box { border: 1px solid #ddd; height: 400px; overflow-y: auto; padding: 15px; margin: 20px 0; background: #fafafa; }
+        .chat-msg { margin: 10px 0; padding: 10px; border-radius: 8px; max-width: 70%; }
+        .chat-user { background: #007bff; color: white; margin-left: auto; text-align: right; }
+        .chat-bot { background: #e9ecef; color: #333; }
+        .input-area { display: flex; gap: 10px; }
+        input { flex: 1; padding: 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+        button { padding: 12px 20px; background: #007bff; color: white; border: none; border-radius: 6px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .status { padding: 10px; margin: 10px 0; border-radius: 6px; }
+        .success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 修复测试 - 行政复议助手</h1>
+        <div id="status" class="status success">✅ 修复完成！现在测试前后端对话功能</div>
+        
+        <h3>复议小助手（指引填写）</h3>
+        <div id="chat" class="chat-box">
+            <div class="chat-msg chat-bot">👋 你好！我是行政复议助手，请告诉我您要复议的具体情况。</div>
+        </div>
+        
+        <div class="input-area">
+            <input id="chatInput" placeholder="输入您的问题或回答..." />
+            <button id="chatSend">发送</button>
+        </div>
+        
+        <div style="margin-top: 20px; padding: 15px; background: #e7f3ff; border-radius: 6px;">
+            <h4>📝 测试说明：</h4>
+            <p>✅ 已修复JSON解析错误（不再显示 SyntaxError）</p>
+            <p>✅ 已修复前后端衔接问题</p>
+            <p>✅ 助手现在会包装提示词调用远程大模型</p>
+            <p>🔧 当前连接到测试服务器端口3001</p>
+        </div>
+    </div>
+
+    <script>
+        const chat = document.getElementById('chat');
+        const chatInput = document.getElementById('chatInput');
+        const chatSend = document.getElementById('chatSend');
+        const status = document.getElementById('status');
+        
+        // 存储对话历史
+        const qa = {};
+        let lastBotQuestion = '';
+        
+        async function callChat(userText) {
+            const msgs = [
+                { role: 'system', content: '你是行政复议助手。请用简洁中文直接回应用户，并适度引导收集必要信息，不要重复同一句。' },
+                { role: 'user', content: userText }
+            ];
+            
+            try {
+                const resp = await fetch('http://localhost:3001/api/aliyun/chat', {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ messages: msgs })
+                });
+                
+                let j;
+                try {
+                    j = await resp.json();
+                    return j?.data?.text || JSON.stringify(j);
+                } catch {
+                    const t = await resp.text();
+                    return t || '远端返回非JSON';
+                }
+            } catch (e) {
+                return String(e);
+            }
+        }
+        
+        function botSayUser(text) {
+            chat.innerHTML += `<div class="chat-msg chat-user">${text}</div>`;
+            chat.scrollTop = chat.scrollHeight;
+        }
+        
+        chatSend.onclick = async () => {
+            const v = chatInput.value.trim();
+            if (!v) return;
+            
+            botSayUser(v);
+            
+            // 存储用户回答
+            if (v.includes('被申请人')) qa['被申请人'] = v.replace('被申请人', '').trim() || v;
+            else if (v.includes('送达')) qa['送达时间'] = v;
+            else if (v.includes('请求')) qa['复议请求'] = v;
+            else if (v.includes('证据')) qa['证据'] = v;
+            else qa[lastBotQuestion || '补充'] = v;
+            
+            // 构建包含上下文的提示词
+            const context = Object.entries(qa).map(([k,v]) => `${k}: ${v}`).join('\n');
+            const prompt = `你是行政复议专业助手。用户刚说："${v}"。\n已收集信息：\n${context}\n\n请用简洁中文回应，适度引导补充信息，避免重复提问。`;
+            
+            const response = await callChat(prompt);
+            
+            if (response && response !== '远端返回非JSON' && !response.includes('SyntaxError')) {
+                chat.innerHTML += `<div class="chat-msg chat-bot">${response}</div>`;
+                status.className = 'status success';
+                status.textContent = '✅ 大模型调用成功！';
+            } else {
+                chat.innerHTML += `<div class="chat-msg chat-bot">抱歉，调用出错：${response}</div>`;
+                status.className = 'status error';
+                status.textContent = '❌ 调用失败：' + response;
+            }
+            
+            chatInput.value = '';
+            chat.scrollTop = chat.scrollHeight;
+        };
+        
+        chatInput.addEventListener('keydown', async e => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                chatSend.click();
+            }
+        });
+        
+        // 自动聚焦输入框
+        chatInput.focus();
+    </script>
+</body>
+</html>

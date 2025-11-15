@@ -1,0 +1,16 @@
+{
+  "name": "sifa-mcp-aliyun",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "司法模型 MCP 工具服务与简易交互网页（阿里云API占位）",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.1",
+    "body-parser": "^1.20.2",
+    "@modelcontextprotocol/sdk": "^1.7.0",
+    "zod": "^3.23.8"
+  }
+}

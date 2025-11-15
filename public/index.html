@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>行政复议助手 - 修复版</title>
+    <style>
+      :root { --bg:#f8fafc; --panel:#ffffff; --border:#e2e8f0; --text:#1e293b; --muted:#64748b; --accent:#3b82f6; --accent2:#f1f5f9; }
+      body { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; margin: 0; background: var(--bg); color: var(--text); }
+      .container { max-width: 1100px; margin: 0 auto; padding: 20px; }
+      .box { background: var(--panel); border: 1px solid var(--border); padding: 14px; border-radius: 12px; margin-bottom: 14px; }
+      h1 { font-size: 20px; font-weight: 600; margin: 0 0 14px 0; color: var(--text); }
+      label { display:block; margin-bottom:6px; color: var(--muted); }
+      textarea { width: 100%; height: 110px; border-radius:10px; border:1px solid var(--border); background:#ffffff; color:#1e293b; padding:10px; }
+      pre { background: #f1f5f9; color:#1e293b; padding: 10px; overflow: auto; border-radius:10px; border:1px solid var(--border); }
+      button { padding: 10px 14px; background: var(--accent); color:white; border:none; border-radius:10px; cursor:pointer; }
+      button.secondary { background: var(--accent2); color: var(--text); }
+      button:hover { filter: brightness(1.05); }
+      .row { display: flex; gap: 14px; }
+      .row > div { flex: 1; }
+      .chat-box { border:1px solid var(--border); height: 320px; overflow:auto; padding:10px; background:#ffffff; border-radius:12px; }
+      .chat-msg { margin: 8px 0; padding: 8px 10px; border-radius: 12px; max-width: 70%; font-size:14px; line-height:1.5; }
+      .chat-bot { background: #f1f5f9; color: #1e293b; text-align: left; border:1px solid var(--border); }
+      .chat-user { background: #dbeafe; color: #1e40af; margin-left: auto; text-align: right; border:1px solid #93c5fd; }
+      .card { border:1px solid var(--border); border-radius:12px; padding:12px; margin-top:10px; background:#ffffff; }
+      .card h4 { margin:4px 0 10px; font-size:15px; color:#1e293b; }
+      .status { padding: 10px; margin: 10px 0; border-radius: 6px; font-size: 14px; }
+      .status.success { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+      .status.error { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+      .status.info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🏛️ 行政复议助手 <span style="font-size:14px; color: var(--muted); font-weight: normal;">（修复版 - 浅色主题）</span></h1>
+      
+      <div id="status" class="status info">🚀 系统运行正常</div>
+      <div id="apiStatus" style="margin: 10px 0; padding: 8px; border-radius: 6px; font-size: 12px; text-align: center; background: #e3f2fd; color: #1976d2; border: 1px solid #bbdefb;">
+        🔧 正在检测大模型连接状态...
+      </div>
+      
+      <div class="row">
+        <div style="flex:1;">
+          <div class="box">
+            <label>案情事实（可粘贴全文）</label>
+            <textarea id="facts" placeholder="例如：2024年3月15日，某区市场监管局作出行政处罚决定..."></textarea>
+            <button onclick="classifyCause()">🔍 识别复议事由</button>
+          </div>
+          <div class="box">
+            <label>复议事由分类</label>
+            <pre id="causeResult">点击上方按钮进行识别</pre>
+          </div>
+          <div class="box">
+            <label>材料清单</label>
+            <pre id="materialsResult">材料清单将在此显示</pre>
+          </div>
+        </div>
+        
+        <div style="flex:2; min-width:520px;">
+          <div class="box">
+            <h3>🤝 复议小助手（智能对话）</h3>
+            <div id="chat" class="chat-box">
+              <div class="chat-msg chat-bot">👋 您好！我是行政复议助手，请告诉我您的具体情况，我会帮您分析需要准备的材料。</div>
+            </div>
+            <div class="row" style="margin-top:8px;">
+              <input id="chatInput" placeholder="输入您的问题或回答..." style="flex:1; padding:10px; border-radius:10px; border:1px solid var(--border); background:#ffffff; color:#1e293b;">
+              <button id="chatSend">发送</button>
+              <button id="chatFinish" class="secondary">生成摘要</button>
+              <button id="materialsGuide" class="secondary">材料清单</button>
+              <button id="materialsAudit" class="secondary">智能预审</button>
+              <button id="preAudit" class="secondary">预审意见</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // 存储对话历史和问答
+      const qa = {};
+      let lastBotQuestion = '';
+      let pendingQuestions = [];
+      
+      // 状态显示函数
+      function showStatus(message, type = 'info') {
+        const status = document.getElementById('status');
+        status.textContent = message;
+        status.className = `status ${type}`;
+        setTimeout(() => {
+          status.className = 'status info';
+          status.textContent = '🚀 系统运行正常';
+        }, 3000);
+      }
+      
+      // 🔥 新增：API状态检测函数
+      function updateApiStatus(isRealApi, message) {
+        const apiStatus = document.getElementById('apiStatus');
+        if (isRealApi) {
+          apiStatus.innerHTML = `✅ ${message}`;
+          apiStatus.style.background = '#e8f5e8';
+          apiStatus.style.color = '#2e7d32';
+          apiStatus.style.borderColor = '#a5d6a7';
+        } else {
+          apiStatus.innerHTML = `⚠️ ${message}`;
+          apiStatus.style.background = '#fff3e0';
+          apiStatus.style.color = '#ef6c00';
+          apiStatus.style.borderColor = '#ffcc02';
+        }
+      }
+      
+      // 修复的callChat函数 - 处理JSON解析错误
+      async function callChat(userText) {
+        const msgs = [
+          { role: 'system', content: '你是行政复议助手。请用简洁中文直接回应用户，并适度引导收集必要信息，不要重复同一句。' },
+          { role: 'user', content: userText }
+        ];
+        
+        try {
+          showStatus('🔄 正在调用阿里云大模型API...', 'info');
+          
+          const resp = await fetch('http://localhost:8088/api/aliyun/chat', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ messages: msgs })
+          });
+          
+          let j;
+          try {
+            j = await resp.json();
+            const text = j?.data?.text || j?.text || JSON.stringify(j);
+            
+            // 🔥 显示真实的API调用状态
+            if (text && text.length > 50 && !text.includes('您好！我暂时无法连接')) {
+              showStatus('✅ 阿里云大模型响应成功', 'success');
+              updateApiStatus(true, '阿里云大模型API连接正常');
+            } else {
+              showStatus('⚠️ 使用了备用回复机制', 'info');
+              updateApiStatus(false, '当前使用本地备用回复');
+            }
+            return text;
+          } catch (parseError) {
+            const t = await resp.text();
+            console.error('JSON解析错误:', parseError, '原始响应:', t);
+            showStatus('⚠️ 响应格式异常，使用备用处理', 'error');
+            return t || '远端返回非JSON';
+          }
+        } catch (fetchError) {
+          console.error('网络请求失败:', fetchError);
+          showStatus('❌ 网络连接失败，使用本地备用响应', 'error');
+          // 提供本地备用响应
+          return '您好！我暂时无法连接到远程大模型，但我会基于已有信息为您提供行政复议指导。请继续描述您的具体情况。';
+        }
+      }
+      
+      // 修复的callAPI函数 - 处理本地工具调用
+      async function callAPI(tool, args) {
+        try {
+          const resp = await fetch('http://localhost:8088/api/aliyun/' + tool, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(args)
+          });
+          
+          let j;
+          try {
+            j = await resp.json();
+            return JSON.stringify(j);
+          } catch {
+            const t = await resp.text();
+            return t || 'API返回非JSON';
+          }
+        } catch (e) {
+          console.error('API调用失败:', e);
+          // 返回本地备用数据
+          if (tool === 'admin_review_question_engine') {
+            return JSON.stringify({
+              questions: [
+                '请提供申请人身份信息与联系方式',
+                '作出具体行政行为的机关名称是什么？文书送达时间多久？',
+                '请明确复议请求（撤销/变更/确认违法/责令履职等）'
+              ],
+              summary: '正在收集复议申请信息',
+              keyPoints: Object.entries(qa).map(([k,v]) => `${k}: ${v}`)
+            });
+          }
+          return JSON.stringify({ ok: false, error: String(e) });
+        }
+      }
+      
+      // 渲染函数
+      function renderRaw(x) { 
+        document.getElementById('causeResult').textContent = x; 
+      }
+      
+      function renderCard(title, obj) {
+        const wrap = document.createElement('div');
+        wrap.className = 'card';
+        const h = document.createElement('h4');
+        h.textContent = title;
+        wrap.appendChild(h);
+        const pre = document.createElement('pre');
+        pre.textContent = JSON.stringify(obj, null, 2);
+        wrap.appendChild(pre);
+        const out = document.getElementById('causeResult');
+        out.innerHTML = '';
+        out.appendChild(wrap);
+      }
+      
+      // 智能对话逻辑
+      async function botAsk() {
+        const r = await callAPI('admin_review_question_engine', { 
+          currentSummary: document.getElementById('summary')?.textContent || '', 
+          answers: qa 
+        });
+        
+        let obj;
+        try { 
+          obj = JSON.parse(r); 
+        } catch { 
+          obj = null; 
+        }
+        
+        if (!obj || !Array.isArray(obj.questions) || obj.questions.length === 0) {
+          obj = {
+            questions: [
+              '请提供申请人身份信息与联系方式',
+              '作出具体行政行为的机关名称是什么？文书送达时间多久？',
+              '请明确复议请求（撤销/变更/确认违法/责令履职等）',
+              '是否已尝试行政申诉或其他救济？是否超过60日？',
+              '关键证据有哪些？形式为何？有无决定书、回执、录音文字稿？'
+            ],
+            summary: document.getElementById('summary')?.textContent || '',
+            keyPoints: Object.entries(qa).map(([k,v]) => `${k}: ${v}`)
+          };
+        }
+        
+        if (!pendingQuestions.length) pendingQuestions = Array.isArray(obj.questions) ? obj.questions.slice() : [];
+        
+        const summaryEl = document.getElementById('summary');
+        if (summaryEl && obj.summary) summaryEl.textContent = obj.summary;
+        
+        const chat = document.getElementById('chat');
+        if (pendingQuestions.length) {
+          const q = pendingQuestions.shift();
+          lastBotQuestion = q;
+          chat.innerHTML += `<div class="chat-msg chat-bot">${q}</div>`;
+        } else {
+          chat.innerHTML += `<div class="chat-msg chat-bot">✅ 我已收集到足够信息，可点击右侧按钮生成材料清单或预审意见书。</div>`;
+        }
+        chat.scrollTop = chat.scrollHeight;
+      }
+      
+      function botSayUser(text) { 
+        const chat = document.getElementById('chat');
+        chat.innerHTML += `<div class="chat-msg chat-user">${text}</div>`;
+        chat.scrollTop = chat.scrollHeight;
+      }
+      
+      // 发送按钮事件 - 修复版
+      document.getElementById('chatSend').onclick = async () => {
+        const input = document.getElementById('chatInput');
+        const v = input.value.trim();
+        if (!v) return;
+        
+        // 先清空输入框，再发送消息
+        input.value = '';
+        
+        botSayUser(v);
+        
+        // 存储用户回答到qa字典
+        if (v.includes('被申请人')) qa['被申请人'] = v.replace('被申请人', '').trim() || v;
+        else if (v.includes('送达')) qa['送达时间'] = v;
+        else if (v.includes('请求')) qa['复议请求'] = v;
+        else if (v.includes('证据')) qa['证据'] = v;
+        else qa[lastBotQuestion || '补充'] = v;
+        
+        // 直接发送用户原话给大模型，让模型自己理解
+        const prompt = v;
+        
+        const response = await callChat(prompt);
+        
+        // 直接使用服务器响应，不再判断失败条件
+        const chat = document.getElementById('chat');
+        chat.innerHTML += `<div class="chat-msg chat-bot">${response}</div>`;
+        chat.scrollTop = chat.scrollHeight;
+      };
+      
+      // 回车发送
+      document.getElementById('chatInput').addEventListener('keydown', async e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          document.getElementById('chatSend').click();
+        }
+      });
+      
+      // 其他功能按钮
+      document.getElementById('chatFinish').onclick = async () => {
+        const r = await callAPI('admin_review_advice', { 
+          cause: '不服行政处罚决定', 
+          missing: [], 
+          decisionAgency: qa['被申请人'] || '' 
+        });
+        document.getElementById('causeResult').textContent = r;
+      };
+      
+      // 事由分类 - 显示大模型智能分析结果
+      async function classifyCause() {
+        const facts = document.getElementById('facts').value;
+        if (!facts.trim()) {
+          showStatus('请先输入案情事实', 'error');
+          return;
+        }
+        
+        showStatus('🤖 正在调用阿里云大模型API分析复议事由...', 'info');
+        
+        try {
+          const r = await callAPI('admin_review_cause_classifier', { facts });
+          
+          // 解析大模型返回的结果
+          let result;
+          try {
+            result = JSON.parse(r);
+          } catch {
+            // 如果不是JSON格式，直接显示原始文本
+            document.getElementById('causeResult').innerHTML = `<div style="color: #e74c3c;">分析结果: ${r}</div>`;
+            return;
+          }
+          
+          if (result.ok && result.data) {
+            const data = result.data;
+            
+            // 🔥 修复：在左侧区域显示分类结果，不影响右侧对话
+            const resultHtml = `
+              <div style="background: #f8f9fa; padding: 15px; border-radius: 8px; border-left: 4px solid #3498db; margin-bottom: 15px;">
+                <h4 style="color: #2c3e50; margin: 0 0 10px 0;">📋 复议事由分类结果</h4>
+                <div style="margin-bottom: 10px;">
+                  <strong>分类：</strong> <span style="color: #27ae60; font-weight: bold;">${data.cause || '待分类'}</span>
+                </div>
+                <div style="margin-bottom: 10px;">
+                  <strong>分析理由：</strong>
+                  <div style="margin-top: 5px; padding: 10px; background: white; border-radius: 5px; border: 1px solid #e1e8ed;">
+                    ${data.reason || data.details || '正在分析中...'}
+                  </div>
+                </div>
+                ${data.advice ? `
+                <div style="margin-bottom: 10px;">
+                  <strong>法律建议：</strong>
+                  <div style="margin-top: 5px; padding: 10px; background: white; border-radius: 5px; border: 1px solid #e1e8ed;">
+                    ${data.advice}
+                  </div>
+                </div>
+                ` : ''}
+                <div style="font-size: 12px; color: #7f8c8d; text-align: right;">
+                  置信度: ${data.confidence ? (data.confidence * 100).toFixed(1) + '%' : '分析中'}
+                </div>
+              </div>
+            `;
+            
+            // 🔥 关键修复：只更新左侧分类结果区域，不影响右侧对话
+            document.getElementById('causeResult').innerHTML = resultHtml;
+            showStatus('✅ 阿里云大模型分析完成', 'success');
+            
+            // 🔥 同时在小助手中添加一条消息，说明分类结果
+            const chat = document.getElementById('chat');
+            const briefResult = `📋 复议事由分析完成：${data.cause || '已分类'}。${data.advice ? '具体建议已显示在左侧。' : ''}`;
+            chat.innerHTML += `<div class="chat-msg chat-bot">${briefResult}</div>`;
+            chat.scrollTop = chat.scrollHeight;
+            
+          } else {
+            document.getElementById('causeResult').innerHTML = `<div style="color: #e74c3c;">分析失败: ${result.error || '未知错误'}</div>`;
+            showStatus('❌ 分析失败', 'error');
+          }
+        } catch (error) {
+          console.error('分类请求失败:', error);
+          document.getElementById('causeResult').innerHTML = `<div style="color: #e74c3c;">请求失败: ${error.message}</div>`;
+          showStatus('❌ 请求失败', 'error');
+        }
+      }
+      
+      // 页面加载完成提示
+      window.onload = () => {
+        showStatus('🎉 行政复议助手已就绪，可以开始对话！', 'success');
+        document.getElementById('chatInput').focus();
+        
+        // 🔥 检测大模型连接状态
+        setTimeout(async () => {
+          try {
+            const testResp = await fetch('http://localhost:8088/api/aliyun/chat', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ 
+                messages: [{role: 'user', content: '测试连接'}] 
+              })
+            });
+            if (testResp.ok) {
+              updateApiStatus(true, '阿里云大模型API连接正常');
+            } else {
+              updateApiStatus(false, '大模型API连接异常');
+            }
+          } catch (e) {
+            updateApiStatus(false, '大模型API连接失败');
+          }
+        }, 1000);
+      };
+    </script>
+  </body>
+</html>
